@@ -34,7 +34,7 @@ const toSurface = (oklch: Oklch): Rgb =>
   clampOklchToGamut({ ...oklch, l: clamp(oklch.l, SURFACE_MIN_L, SURFACE_MAX_L) });
 
 /** Builds a foreground for a filled surface: black or white, tinted with the surface's own hue. */
-const onSurface = (surface: Rgb): Rgb => {
+export const onSurface = (surface: Rgb): Rgb => {
   const { h } = rgbToOklch(surface);
   const wantsDarkInk = readableOn(surface)[0] < 128;
   const tinted = clampOklchToGamut({ l: wantsDarkInk ? 0.12 : 0.98, c: TINT_C, h });

@@ -29,6 +29,7 @@ const EXPECTED = [
   "normalizeHue",
   "oklabToRgb",
   "oklchToRgb",
+  "onSurface",
   "readableOn",
   "relativeLuminance",
   "rgbToHex",
