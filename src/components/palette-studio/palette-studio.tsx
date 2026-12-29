@@ -14,7 +14,8 @@ import { useDropTarget } from "@/components/palette-studio/use-drop-target";
 import { usePalette } from "@/components/palette-studio/use-palette";
 import { useThemePreview } from "@/components/palette-studio/use-theme-preview";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import { formatHex, SLOTS, suggestTheme } from "@/lib/color";
+import { formatHex } from "@/lib/color";
+import { buildThemePair, SLOTS, type TargetId, TARGETS, TEXT_CONTRAST } from "@/lib/theme";
 import { cn } from "@/lib/utils";
 import { useTheme } from "next-themes";
 import { useMemo, useRef, useState } from "react";
@@ -26,6 +27,8 @@ export const PaletteStudio = () => {
 
   const [pick, setPick] = useState<{ mode: ThemeMode; appMode: ThemeMode } | null>(null);
   const [preview, setPreview] = useState(false);
+  const [target, setTarget] = useState<TargetId>("css");
+  const [readableText, setReadableText] = useState(false);
   const drop = useDropTarget(studio.open, studio.rejectEmptyDrop);
 
   const appMode: ThemeMode = resolvedTheme === "dark" ? "dark" : "light";
@@ -33,7 +36,14 @@ export const PaletteStudio = () => {
   // where they outrank the .dark class, so the header toggle would look dead otherwise: this way it
   // re-derives the theme in the mode it switched to.
   const mode: ThemeMode = pick?.appMode === appMode ? pick.mode : appMode;
-  const theme = useMemo(() => suggestTheme(studio.palette, mode), [studio.palette, mode]);
+  // The target sets the bar: some libraries put the primary on the page as text. The theme shown
+  // here is the one the export writes, so both read the same pair.
+  const contrast = readableText ? TEXT_CONTRAST : TARGETS[target].contrast;
+  const pair = useMemo(
+    () => buildThemePair(studio.palette, { contrast }),
+    [studio.palette, contrast]
+  );
+  const theme = pair[mode].tokens;
   const hasPalette = studio.palette.length > 0;
 
   useThemePreview(hasPalette ? theme : null, preview);
@@ -120,8 +130,8 @@ export const PaletteStudio = () => {
                 <div>
                   <StudioSubhead title="Theme" meta={`${SLOTS.length} tokens`} />
                   <p className="mt-1 text-xs text-muted-foreground">
-                    Built from the whole palette. The base color drives the harmonies, the scale and
-                    the text colors below.
+                    Built from the whole palette. The base color drives the harmonies and the scale
+                    below.
                   </p>
                   <ThemeSuggestion
                     theme={theme}
@@ -147,7 +157,15 @@ export const PaletteStudio = () => {
             </StudioSection>
 
             <StudioSection title="Export">
-              <ExportPanel theme={theme} palette={studio.palette} mode={mode} />
+              <ExportPanel
+                palette={studio.palette}
+                pair={pair}
+                target={target}
+                onTarget={setTarget}
+                contrast={contrast}
+                readableText={readableText}
+                onReadableText={setReadableText}
+              />
             </StudioSection>
           </>
         ) : null}

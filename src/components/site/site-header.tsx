@@ -22,7 +22,7 @@ export const SiteHeader = () => (
         <span className="text-base font-medium tracking-tight">iroiro</span>
       </span>
       <p className="hidden truncate text-xs text-muted-foreground sm:block">
-        Colors, theme tokens and exports out of any image — in the browser.
+        A theme for your stack out of any image, in the browser.
       </p>
       <div className="ml-auto flex items-center gap-0.5">
         <ThemeToggle />

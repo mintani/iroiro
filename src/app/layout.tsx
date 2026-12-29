@@ -15,9 +15,9 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "iroiro — palette and color suggestions from any image",
+  title: "iroiro — a light and dark theme for your stack from any image",
   description:
-    "Drop an image and read back its dominant colors, a contrast-checked theme, harmonies and a scale. Copy CSS, Tailwind, SCSS, JSON or a hex list. Runs entirely in your browser.",
+    "Drop an image, pick CSS Modules, shadcn/ui, Tailwind, MUI or Mantine, and paste one contrast-checked theme file with light and dark. Runs entirely in your browser.",
 };
 
 export const viewport: Viewport = {

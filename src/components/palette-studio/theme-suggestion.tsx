@@ -5,18 +5,21 @@ import { SwatchButton } from "@/components/palette-studio/swatch-button";
 import { Badge } from "@/components/ui/badge";
 import { Toggle } from "@/components/ui/toggle";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
-import { contrastGrade, contrastRatio, formatHex, SLOTS, type Theme } from "@/lib/color";
+import { contrastGrade, contrastRatio, formatHex, type Theme } from "@/lib/color";
+import { SLOTS } from "@/lib/theme";
 import { Eye } from "lucide-react";
 
 /** Light or dark, as `suggestTheme` takes it. */
 export type ThemeMode = "light" | "dark";
 
-const PAIRS: [keyof Theme, keyof Theme, string][] = [
+/** `large` marks a filled shape, which has to reach 3:1 rather than the 4.5:1 of text. */
+const PAIRS: [fg: keyof Theme, bg: keyof Theme, label: string, large?: boolean][] = [
   ["foreground", "background", "text on background"],
   ["primaryForeground", "primary", "label on primary"],
   ["secondaryForeground", "secondary", "label on secondary"],
   ["accentForeground", "accent", "label on accent"],
   ["mutedForeground", "muted", "caption on muted"],
+  ["primary", "background", "primary button on background", true],
 ];
 
 type ThemeSuggestionProps = {
@@ -75,9 +78,9 @@ export const ThemeSuggestion = ({
       </ul>
 
       <ul className="mt-5 grid gap-1.5">
-        {PAIRS.map(([fg, bg, label]) => {
+        {PAIRS.map(([fg, bg, label, large]) => {
           const ratio = contrastRatio(theme[fg], theme[bg]);
-          const grade = contrastGrade(theme[fg], theme[bg]);
+          const grade = contrastGrade(theme[fg], theme[bg], { large });
           return (
             <li key={label} className="flex items-center gap-2 text-xs">
               <span className="min-w-0 flex-1 truncate text-muted-foreground">{label}</span>
