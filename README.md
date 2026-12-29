@@ -116,4 +116,4 @@ iroiro is set up for Cloudflare Workers with [OpenNext](https://opennext.js.org/
 
 ## License
 
-MIT, see [LICENSE](LICENSE). The Cloudflare logo in the diagram is a trademark of its owner. The diagram was made with [stack-diagram](https://github.com/caru-ini/stack-diagram); its other icons are from [Lucide](https://lucide.dev) (ISC).
+MIT, see [LICENSE](LICENSE). The Cloudflare logo in the diagram is a trademark of its owner. The diagram was made with [stack-diagram](https://github.com/caru-ini/stack-diagram); its other icons are from [Lucide](https://lucide.dev) (ISC). The app is set in [Geist](https://vercel.com/font) (SIL OFL 1.1).
