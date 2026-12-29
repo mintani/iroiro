@@ -29,6 +29,7 @@ const EXPECTED = [
   "normalizeHue",
   "oklabToRgb",
   "oklchToRgb",
+  "onSurface",
   "readableOn",
   "relativeLuminance",
   "rgbToHex",
@@ -46,11 +47,6 @@ const EXPECTED = [
   "suggestTheme",
   "tetradic",
   "tints",
-  "toCssVariables",
-  "toHexList",
-  "toJson",
-  "toScss",
-  "toTailwindTheme",
   "tones",
   "triadic",
   "analogous",
@@ -59,9 +55,6 @@ const EXPECTED = [
   "xyzToRgb",
 ];
 
-/** Runtime symbols the barrel exposes that are tables rather than functions. */
-const EXPECTED_TABLES = ["SLOTS"];
-
 describe("color barrel", () => {
   it("re-exports every function in the library", () => {
     const missing = EXPECTED.filter((name) => typeof Reflect.get(color, name) !== "function");
@@ -69,7 +62,7 @@ describe("color barrel", () => {
   });
 
   it("exposes nothing beyond the expected surface", () => {
-    expect(Object.keys(color).sort()).toEqual([...EXPECTED, ...EXPECTED_TABLES].sort());
+    expect(Object.keys(color).sort()).toEqual([...EXPECTED].sort());
   });
 
   it("works end to end from the barrel alone", () => {
@@ -87,6 +80,5 @@ describe("color barrel", () => {
     const theme = color.suggestTheme(palette, "light");
     expect(palette).toHaveLength(2);
     expect(color.meetsAA(theme.foreground, theme.background)).toBe(true);
-    expect(color.toCssVariables(theme).split("\n")).toHaveLength(13);
   });
 });

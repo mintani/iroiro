@@ -34,18 +34,31 @@ const toSurface = (oklch: Oklch): Rgb =>
   clampOklchToGamut({ ...oklch, l: clamp(oklch.l, SURFACE_MIN_L, SURFACE_MAX_L) });
 
 /** Builds a foreground for a filled surface: black or white, tinted with the surface's own hue. */
-const onSurface = (surface: Rgb): Rgb => {
+export const onSurface = (surface: Rgb): Rgb => {
   const { h } = rgbToOklch(surface);
   const wantsDarkInk = readableOn(surface)[0] < 128;
   const tinted = clampOklchToGamut({ l: wantsDarkInk ? 0.12 : 0.98, c: TINT_C, h });
   return ensureContrast(tinted, surface, 4.5);
 };
 
+/** Lightness of body text in dark mode, where the darkest palette color says nothing useful. */
+const DARK_FOREGROUND_L = 0.93;
+
+/** Options for `suggestTheme`. */
+export type SuggestThemeOptions = {
+  /** Palette index to use as the primary, instead of the most present chromatic color. */
+  primaryIndex?: number;
+};
+
 /**
  * Derives a full semantic theme from an extracted palette. Picks the most present chromatic color
  * as the primary, then builds the neutrals around it so every foreground clears WCAG AA.
  */
-export const suggestTheme = (palette: PaletteEntry[], mode: "light" | "dark"): Theme => {
+export const suggestTheme = (
+  palette: PaletteEntry[],
+  mode: "light" | "dark",
+  options?: SuggestThemeOptions
+): Theme => {
   const entries: PaletteEntry[] = palette.length > 0 ? palette : [{ color: FALLBACK, share: 1 }];
   const colors = entries.map((entry) => ({ ...rgbToOklch(entry.color), share: entry.share }));
 
@@ -59,8 +72,9 @@ export const suggestTheme = (palette: PaletteEntry[], mode: "light" | "dark"): T
       brandIndex = index;
     }
   }
+  const picked = options?.primaryIndex;
+  if (picked !== undefined && colors[picked]) brandIndex = picked;
   const primary = toSurface(colors[brandIndex]);
-  const primaryHue = rgbToOklch(primary).h;
 
   const neutrals = colors.filter((color) => color.c <= NEUTRAL_MAX_C);
   const backdropSource = (neutrals.length > 0 ? neutrals : colors).reduce((lightest, color) =>
@@ -75,18 +89,24 @@ export const suggestTheme = (palette: PaletteEntry[], mode: "light" | "dark"): T
 
   const darkest = colors.reduce((lowest, color) => (color.l < lowest.l ? color : lowest));
   const foreground = ensureContrast(
-    clampOklchToGamut({ l: darkest.l, c: Math.min(darkest.c, 0.04), h: darkest.h }),
+    mode === "light"
+      ? clampOklchToGamut({ l: darkest.l, c: Math.min(darkest.c, 0.04), h: darkest.h })
+      : clampOklchToGamut({
+          l: DARK_FOREGROUND_L,
+          c: Math.min(backdropSource.c, 0.01),
+          h: backdropSource.h,
+        }),
     background,
     7
   );
 
   const muted = clampOklchToGamut({
-    l: backgroundL + (mode === "light" ? -0.04 : 0.04),
-    c: 0.01,
-    h: primaryHue,
+    l: backgroundL + (mode === "light" ? -0.04 : 0.075),
+    c: Math.min(backdropSource.c, TINT_C),
+    h: backdropSource.h,
   });
   const mutedForeground = ensureContrast(
-    clampOklchToGamut({ l: mode === "light" ? 0.45 : 0.7, c: TINT_C, h: primaryHue }),
+    clampOklchToGamut({ l: mode === "light" ? 0.45 : 0.7, c: TINT_C, h: backdropSource.h }),
     muted,
     4.5
   );
@@ -117,7 +137,7 @@ export const suggestTheme = (palette: PaletteEntry[], mode: "light" | "dark"): T
   );
 
   const border = clampOklchToGamut({
-    l: backgroundL + (mode === "light" ? -0.08 : 0.08),
+    l: backgroundL + (mode === "light" ? -0.08 : 0.11),
     c: Math.min(backdropSource.c, TINT_C),
     h: backdropSource.h,
   });

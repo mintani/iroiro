@@ -8,11 +8,11 @@ export default function Home() {
       <SiteHeader />
       <main className="mx-auto w-full max-w-5xl flex-1 px-4 py-8 sm:px-6 sm:py-12">
         <h1 className="max-w-xl text-2xl leading-tight font-medium tracking-tight sm:text-3xl">
-          Pull a palette out of any image.
+          Turn any image into your theme.
         </h1>
         <p className="mt-3 max-w-2xl text-sm text-muted-foreground sm:text-base">
-          Drop a picture and read back its dominant colors, a contrast-checked theme, harmonies and
-          a scale — then copy CSS, Tailwind, SCSS, JSON or a plain hex list. The file never leaves
+          Drop a picture, pick your stack, and paste one file. It holds a contrast-checked light and
+          dark theme for CSS Modules, shadcn/ui, Tailwind, MUI or Mantine. The image never leaves
           your browser.
         </p>
         <PaletteStudio />

@@ -9,7 +9,7 @@ const STEPS: [string, string][] = [
   ],
   [
     "Export",
-    "Copy the contrast-checked theme as CSS, Tailwind, SCSS or JSON, or the palette as a hex list.",
+    "Pick your stack and paste one file: CSS Modules, shadcn/ui, Tailwind, MUI or Mantine, light and dark.",
   ],
 ];
 

@@ -1,23 +1,14 @@
 import { Providers } from "@/components/providers";
 import { Toaster } from "@/components/ui/sonner";
 import type { Metadata, Viewport } from "next";
-import { Geist, Geist_Mono } from "next/font/google";
+import { GeistMono } from "geist/font/mono";
+import { GeistSans } from "geist/font/sans";
 import "./globals.css";
 
-const geistSans = Geist({
-  variable: "--font-geist-sans",
-  subsets: ["latin"],
-});
-
-const geistMono = Geist_Mono({
-  variable: "--font-geist-mono",
-  subsets: ["latin"],
-});
-
 export const metadata: Metadata = {
-  title: "iroiro — palette and color suggestions from any image",
+  title: "iroiro — a light and dark theme for your stack from any image",
   description:
-    "Drop an image and read back its dominant colors, a contrast-checked theme, harmonies and a scale. Copy CSS, Tailwind, SCSS, JSON or a hex list. Runs entirely in your browser.",
+    "Drop an image, pick CSS Modules, shadcn/ui, Tailwind, MUI or Mantine, and paste one contrast-checked theme file with light and dark. Runs entirely in your browser.",
 };
 
 export const viewport: Viewport = {
@@ -33,7 +24,12 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en" suppressHydrationWarning>
+    <html
+      lang="en"
+      // On the root, because Tailwind sets the font of code and pre from there.
+      className={`${GeistSans.variable} ${GeistMono.variable}`}
+      suppressHydrationWarning
+    >
       <head>
         {/* The Workers bundle is built with esbuild keepNames, which rewrites the function
             next-themes stringifies into its pre-paint script. Without this shim that script
@@ -44,7 +40,7 @@ export default function RootLayout({
           }}
         />
       </head>
-      <body className={`${geistSans.variable} ${geistMono.variable} font-sans antialiased`}>
+      <body className="font-sans antialiased">
         <Providers>
           {children}
           <Toaster position="bottom-center" />
