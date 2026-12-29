@@ -3026,11 +3026,11 @@ var require_bitmapper = __commonJS((exports) => {
 
 // node_modules/pngjs/lib/format-normaliser.js
 var require_format_normaliser = __commonJS((exports, module) => {
-  function dePalette(indata, outdata, width, height, palette) {
+  function dePalette(indata, outdata, width, height, palette2) {
     let pxPos = 0;
     for (let y = 0;y < height; y++) {
       for (let x = 0;x < width; x++) {
-        let color = palette[indata[pxPos]];
+        let color = palette2[indata[pxPos]];
         if (!color) {
           throw new Error("index " + indata[pxPos] + " not in palette");
         }
@@ -3081,10 +3081,10 @@ var require_format_normaliser = __commonJS((exports, module) => {
     let height = imageData.height;
     let colorType = imageData.colorType;
     let transColor = imageData.transColor;
-    let palette = imageData.palette;
+    let palette2 = imageData.palette;
     let outdata = indata;
     if (colorType === 3) {
-      dePalette(indata, outdata, width, height, palette);
+      dePalette(indata, outdata, width, height, palette2);
     } else {
       if (transColor) {
         replaceTransparentColor(indata, outdata, width, height, transColor);
@@ -3186,8 +3186,8 @@ var require_parser_async = __commonJS((exports, module) => {
   ParserAsync.prototype._handleTransColor = function(transColor) {
     this._bitmapInfo.transColor = transColor;
   };
-  ParserAsync.prototype._handlePalette = function(palette) {
-    this._bitmapInfo.palette = palette;
+  ParserAsync.prototype._handlePalette = function(palette2) {
+    this._bitmapInfo.palette = palette2;
   };
   ParserAsync.prototype._simpleTransparency = function() {
     this._metaData.alpha = true;
@@ -3812,8 +3812,8 @@ var require_parser_sync = __commonJS((exports, module) => {
     function handleTransColor(transColor) {
       metaData.transColor = transColor;
     }
-    function handlePalette(palette) {
-      metaData.palette = palette;
+    function handlePalette(palette2) {
+      metaData.palette = palette2;
     }
     function handleSimpleTransparency() {
       metaData.alpha = true;
@@ -4057,6 +4057,26 @@ var linearToSrgb = (channel) => {
   const encoded = magnitude <= 0.0031308 ? magnitude * 12.92 : 1.055 * magnitude ** (1 / 2.4) - 0.055;
   return channel < 0 ? -encoded : encoded;
 };
+var hexToRgb = (hex) => {
+  const body = hex.trim().replace(/^#/, "");
+  if (!/^[0-9a-f]+$/i.test(body))
+    return null;
+  if (body.length === 3) {
+    return [
+      Number.parseInt(body[0] + body[0], 16),
+      Number.parseInt(body[1] + body[1], 16),
+      Number.parseInt(body[2] + body[2], 16)
+    ];
+  }
+  if (body.length === 6) {
+    return [
+      Number.parseInt(body.slice(0, 2), 16),
+      Number.parseInt(body.slice(2, 4), 16),
+      Number.parseInt(body.slice(4, 6), 16)
+    ];
+  }
+  return null;
+};
 var rgbToHex = (rgb) => {
   const hex = (value) => clampChannel(value).toString(16).padStart(2, "0");
   return `#${hex(rgb[0])}${hex(rgb[1])}${hex(rgb[2])}`;
@@ -4205,28 +4225,6 @@ var ensureContrast = (fg, bg, target = 4.5) => {
   const away = rgbToOklch(bg).l >= 0.5 ? 0 : 1;
   return search(away) ?? search(1 - away) ?? readableOn(bg);
 };
-// src/lib/color/export.ts
-var SLOTS = [
-  ["background", "background"],
-  ["foreground", "foreground"],
-  ["primary", "primary"],
-  ["primaryForeground", "primary-foreground"],
-  ["secondary", "secondary"],
-  ["secondaryForeground", "secondary-foreground"],
-  ["accent", "accent"],
-  ["accentForeground", "accent-foreground"],
-  ["muted", "muted"],
-  ["mutedForeground", "muted-foreground"],
-  ["border", "border"]
-];
-var render = (color, format) => format === "oklch" ? formatOklch(color) : rgbToHex(color);
-var block = (head, declarations) => `${head} {
-${declarations.map((line) => `  ${line}`).join(`
-`)}
-}`;
-var toCssVariables = (theme, options) => block(options?.selector ?? ":root", SLOTS.map(([slot, name]) => `--${name}: ${render(theme[slot], options?.format ?? "hex")};`));
-var toScss = (theme) => SLOTS.map(([slot, name]) => `$${name}: ${rgbToHex(theme[slot])};`).join(`
-`);
 // src/lib/color/harmony.ts
 var rotate = (rgb, degrees) => {
   const { l, c, h } = rgbToOklch(rgb);
@@ -4471,7 +4469,8 @@ var onSurface = (surface) => {
   const tinted = clampOklchToGamut({ l: wantsDarkInk ? 0.12 : 0.98, c: TINT_C, h });
   return ensureContrast(tinted, surface, 4.5);
 };
-var suggestTheme = (palette, mode) => {
+var DARK_FOREGROUND_L = 0.93;
+var suggestTheme = (palette, mode, options) => {
   const entries = palette.length > 0 ? palette : [{ color: FALLBACK, share: 1 }];
   const colors = entries.map((entry) => ({ ...rgbToOklch(entry.color), share: entry.share }));
   let brandIndex = 0;
@@ -4483,8 +4482,10 @@ var suggestTheme = (palette, mode) => {
       brandIndex = index;
     }
   }
+  const picked = options?.primaryIndex;
+  if (picked !== undefined && colors[picked])
+    brandIndex = picked;
   const primary = toSurface(colors[brandIndex]);
-  const primaryHue = rgbToOklch(primary).h;
   const neutrals = colors.filter((color) => color.c <= NEUTRAL_MAX_C);
   const backdropSource = (neutrals.length > 0 ? neutrals : colors).reduce((lightest, color) => color.l > lightest.l ? color : lightest);
   const background = clampOklchToGamut({
@@ -4494,13 +4495,17 @@ var suggestTheme = (palette, mode) => {
   });
   const backgroundL = rgbToOklch(background).l;
   const darkest = colors.reduce((lowest, color) => color.l < lowest.l ? color : lowest);
-  const foreground = ensureContrast(clampOklchToGamut({ l: darkest.l, c: Math.min(darkest.c, 0.04), h: darkest.h }), background, 7);
+  const foreground = ensureContrast(mode === "light" ? clampOklchToGamut({ l: darkest.l, c: Math.min(darkest.c, 0.04), h: darkest.h }) : clampOklchToGamut({
+    l: DARK_FOREGROUND_L,
+    c: Math.min(backdropSource.c, 0.01),
+    h: backdropSource.h
+  }), background, 7);
   const muted = clampOklchToGamut({
-    l: backgroundL + (mode === "light" ? -0.04 : 0.04),
-    c: 0.01,
-    h: primaryHue
+    l: backgroundL + (mode === "light" ? -0.04 : 0.075),
+    c: Math.min(backdropSource.c, TINT_C),
+    h: backdropSource.h
   });
-  const mutedForeground = ensureContrast(clampOklchToGamut({ l: mode === "light" ? 0.45 : 0.7, c: TINT_C, h: primaryHue }), muted, 4.5);
+  const mutedForeground = ensureContrast(clampOklchToGamut({ l: mode === "light" ? 0.45 : 0.7, c: TINT_C, h: backdropSource.h }), muted, 4.5);
   let secondarySource = null;
   let secondaryGap = SECONDARY_MIN_GAP;
   for (let index = 0;index < colors.length; index++) {
@@ -4516,7 +4521,7 @@ var suggestTheme = (palette, mode) => {
   const [firstSplit, secondSplit] = splitComplementary(primary);
   const accent = toSurface(rgbToOklch(contrastRatio(firstSplit, background) >= contrastRatio(secondSplit, background) ? firstSplit : secondSplit));
   const border = clampOklchToGamut({
-    l: backgroundL + (mode === "light" ? -0.08 : 0.08),
+    l: backgroundL + (mode === "light" ? -0.08 : 0.11),
     c: Math.min(backdropSource.c, TINT_C),
     h: backdropSource.h
   });
@@ -4538,6 +4543,619 @@ var suggestTheme = (palette, mode) => {
 var MAX_IMAGE_BYTES = 20 * 1024 * 1024;
 var MAX_EDGE = 512;
 
+// src/lib/theme/css.ts
+var SLOTS = [
+  ["background", "background"],
+  ["foreground", "foreground"],
+  ["primary", "primary"],
+  ["primaryForeground", "primary-foreground"],
+  ["secondary", "secondary"],
+  ["secondaryForeground", "secondary-foreground"],
+  ["accent", "accent"],
+  ["accentForeground", "accent-foreground"],
+  ["muted", "muted"],
+  ["mutedForeground", "muted-foreground"],
+  ["border", "border"]
+];
+var coreColors = (tokens) => [
+  ...SLOTS.map(([slot, name]) => [name, tokens[slot]]),
+  ["card", tokens.card],
+  ["card-foreground", tokens.cardForeground],
+  ["destructive", tokens.destructive],
+  ["destructive-foreground", tokens.destructiveForeground],
+  ["input", tokens.input],
+  ["ring", tokens.ring]
+];
+var indent = (text) => text.replace(/^(?=.)/gm, "  ");
+var block = (head, lines) => `${head} {
+${lines.map((line) => `  ${line}`).join(`
+`)}
+}`;
+var declarations = (colors, notation) => colors.map(([name, color]) => `--${name}: ${notation === "oklch" ? formatOklch(color) : rgbToHex(color)};`);
+var darkBlock = (dark, lines) => {
+  if (dark === "class")
+    return block(".dark", lines);
+  if (dark === "data")
+    return block('[data-theme="dark"]', lines);
+  return `@media (prefers-color-scheme: dark) {
+${indent(block(":root", lines))}
+}`;
+};
+var modeLines = (pair, mode, notation) => [
+  `color-scheme: ${mode};`,
+  ...declarations(coreColors(pair[mode].tokens), notation)
+];
+var renderCss = (pair, { dark, notation }) => `${block(":root", modeLines(pair, "light", notation))}
+
+${darkBlock(dark, modeLines(pair, "dark", notation))}
+`;
+var TAILWIND_VARIANTS = {
+  media: "",
+  class: `@custom-variant dark (&:where(.dark, .dark *));
+
+`,
+  data: `@custom-variant dark (&:where([data-theme=dark], [data-theme=dark] *));
+
+`
+};
+var renderTailwind = (pair, options) => {
+  const mapping = coreColors(pair.light.tokens).map(([name]) => `--color-${name}: var(--${name});`);
+  return `${TAILWIND_VARIANTS[options.dark]}${renderCss(pair, options)}
+${block("@theme inline", mapping)}
+`;
+};
+// src/lib/theme/tokens.ts
+var TEXT_CONTRAST = 4.5;
+var CONTROL_CONTRAST = 3;
+var MARGIN = 0.05;
+var DESTRUCTIVE = { c: 0.2, h: 27 };
+var DESTRUCTIVE_TINT = { light: 0.2, dark: 0.3 };
+var SOFT_CHROMA = 0.03;
+var CHART_GAP = 0.1;
+var VISIBLE_CHANGE = 0.01;
+var CHART_SIZE = 5;
+var SURFACE_STEPS = {
+  light: { card: 0.03, popover: 0.03, soft: -0.045, sidebar: -0.015 },
+  dark: { card: 0.035, popover: 0.055, soft: 0.1, sidebar: 0.02 }
+};
+var ensureOnAll = (color, surfaces, target) => surfaces.reduce((current, surface) => ensureContrast(current, surface, target + MARGIN), color);
+var mix = (top, bottom, alpha) => [
+  Math.round(top[0] * alpha + bottom[0] * (1 - alpha)),
+  Math.round(top[1] * alpha + bottom[1] * (1 - alpha)),
+  Math.round(top[2] * alpha + bottom[2] * (1 - alpha))
+];
+var buildCharts = (theme2, palette, surfaces) => {
+  const base = rgbToOklch(theme2.primary);
+  const steps = Array.from({ length: 11 }, (_unused, index) => clampOklchToGamut({
+    l: base.l + (index % 2 === 0 ? 0.08 : -0.08),
+    c: Math.max(base.c, 0.1),
+    h: base.h + (index + 1) * 30
+  }));
+  const colorful = palette.map(({ color }) => color).filter((color) => rgbToOklch(color).c >= 0.03);
+  const charts = [];
+  for (const candidate of [theme2.primary, ...colorful, theme2.secondary, theme2.accent, ...steps]) {
+    const color = ensureOnAll(candidate, surfaces, CONTROL_CONTRAST);
+    if (charts.every((other) => deltaEOk(other, color) >= CHART_GAP))
+      charts.push(color);
+    if (charts.length === CHART_SIZE)
+      break;
+  }
+  return charts;
+};
+var buildMode = (palette, mode, options) => {
+  const contrast2 = options.contrast ?? CONTROL_CONTRAST;
+  const base = suggestTheme(palette, mode, { primaryIndex: options.primaryIndex });
+  const step = SURFACE_STEPS[mode];
+  const ground = rgbToOklch(base.background);
+  const surface = (offset) => clampOklchToGamut({ ...ground, l: Math.min(0.995, ground.l + offset) });
+  const soft = (source) => {
+    const { c, h } = rgbToOklch(source);
+    return clampOklchToGamut({ l: ground.l + step.soft, c: Math.min(c, SOFT_CHROMA), h });
+  };
+  const card = surface(step.card);
+  const popover = surface(step.popover);
+  const sidebar = surface(step.sidebar);
+  const surfaces = [base.background, card, popover, sidebar];
+  const primary = ensureOnAll(base.primary, surfaces, contrast2);
+  const secondary = ensureOnAll(base.secondary, surfaces, contrast2);
+  const accent = ensureOnAll(base.accent, surfaces, contrast2);
+  const label = (fill) => ensureContrast(onSurface(fill), fill, TEXT_CONTRAST + MARGIN);
+  const secondarySoft = soft(secondary);
+  const primarySoft = soft(primary);
+  const foreground = ensureOnAll(base.foreground, [...surfaces, base.muted, secondarySoft, primarySoft], TEXT_CONTRAST);
+  let destructive = clampOklchToGamut({ ...DESTRUCTIVE, l: mode === "light" ? 0.55 : 0.68 });
+  for (let pass = 0;pass < 3; pass++) {
+    const tint = DESTRUCTIVE_TINT[mode];
+    const tinted = surfaces.map((color) => mix(destructive, color, tint));
+    destructive = ensureOnAll(destructive, [...surfaces, ...tinted], TEXT_CONTRAST);
+  }
+  const theme2 = {
+    ...base,
+    foreground,
+    primary,
+    primaryForeground: label(primary),
+    secondary,
+    secondaryForeground: label(secondary),
+    accent,
+    accentForeground: label(accent),
+    mutedForeground: ensureOnAll(base.mutedForeground, [base.muted, ...surfaces], TEXT_CONTRAST)
+  };
+  const changes = [];
+  for (const token of ["primary", "secondary", "accent"]) {
+    if (deltaEOk(base[token], theme2[token]) >= VISIBLE_CHANGE) {
+      changes.push({ token, from: base[token], to: theme2[token] });
+    }
+  }
+  return {
+    changes,
+    tokens: {
+      ...theme2,
+      card,
+      cardForeground: foreground,
+      popover,
+      popoverForeground: foreground,
+      destructive,
+      destructiveForeground: label(destructive),
+      input: ensureOnAll(base.border, surfaces, CONTROL_CONTRAST),
+      ring: ensureOnAll(primary, surfaces, CONTROL_CONTRAST),
+      secondarySoft,
+      secondarySoftForeground: foreground,
+      primarySoft,
+      primarySoftForeground: foreground,
+      charts: buildCharts(theme2, palette, surfaces),
+      sidebar
+    }
+  };
+};
+var buildThemePair = (palette, options = {}) => ({
+  light: buildMode(palette, "light", options),
+  dark: buildMode(palette, "dark", options)
+});
+var checkTokens = (tokens, contrast2 = CONTROL_CONTRAST) => {
+  const row = (front, back, a, b, target) => {
+    const ratio = contrastRatio(a, b);
+    return { front, back, ratio: Math.floor(ratio * 100) / 100, target, pass: ratio >= target };
+  };
+  const t = tokens;
+  return [
+    row("foreground", "background", t.foreground, t.background, TEXT_CONTRAST),
+    row("foreground", "card", t.foreground, t.card, TEXT_CONTRAST),
+    row("foreground", "popover", t.foreground, t.popover, TEXT_CONTRAST),
+    row("foreground", "sidebar", t.foreground, t.sidebar, TEXT_CONTRAST),
+    row("foreground", "soft surfaces", t.foreground, t.primarySoft, TEXT_CONTRAST),
+    row("muted-foreground", "background", t.mutedForeground, t.background, TEXT_CONTRAST),
+    row("muted-foreground", "card", t.mutedForeground, t.card, TEXT_CONTRAST),
+    row("muted-foreground", "muted", t.mutedForeground, t.muted, TEXT_CONTRAST),
+    row("primary-foreground", "primary", t.primaryForeground, t.primary, TEXT_CONTRAST),
+    row("secondary-foreground", "secondary", t.secondaryForeground, t.secondary, TEXT_CONTRAST),
+    row("accent-foreground", "accent", t.accentForeground, t.accent, TEXT_CONTRAST),
+    row("destructive-foreground", "destructive", t.destructiveForeground, t.destructive, TEXT_CONTRAST),
+    row("destructive", "background", t.destructive, t.background, TEXT_CONTRAST),
+    row("primary", "background", t.primary, t.background, contrast2),
+    row("primary", "card", t.primary, t.card, contrast2),
+    row("secondary", "background", t.secondary, t.background, contrast2),
+    row("accent", "background", t.accent, t.background, contrast2),
+    row("input", "background", t.input, t.background, CONTROL_CONTRAST),
+    row("ring", "background", t.ring, t.background, CONTROL_CONTRAST)
+  ];
+};
+var describePair = (pair) => {
+  const notes = [];
+  for (const mode of ["light", "dark"]) {
+    const { tokens, changes } = pair[mode];
+    for (const { token, from, to } of changes) {
+      const before = Math.floor(contrastRatio(from, tokens.background) * 100) / 100;
+      const after = Math.floor(contrastRatio(to, tokens.background) * 100) / 100;
+      notes.push(`${mode}: ${token} moved from ${rgbToHex(from)} to ${rgbToHex(to)} (${before.toFixed(2)}:1 to ${after.toFixed(2)}:1 on background).`);
+    }
+    if (contrastRatio(tokens.primary, tokens.background) < TEXT_CONTRAST) {
+      notes.push(`${mode}: primary works for buttons, but is under 4.5:1 as text or links.`);
+    }
+    if (deltaEOk(tokens.primary, tokens.destructive) < CHART_GAP) {
+      notes.push(`${mode}: primary and destructive look alike, so add an icon or a label.`);
+    }
+  }
+  return notes;
+};
+
+// src/lib/theme/mantine.ts
+var SHADES = 10;
+var FILLED = 6;
+var LIGHTEST = 0.97;
+var WHITE2 = [255, 255, 255];
+var mantineFill = (color) => ensureContrast(color, WHITE2, TEXT_CONTRAST);
+var mantineShades = (fill) => {
+  const { l, c, h } = rgbToOklch(fill);
+  const at = (lightness, chroma) => clampOklchToGamut({ l: lightness, c: chroma, h });
+  const shades = Array.from({ length: SHADES }, (_unused, index) => {
+    if (index === FILLED)
+      return fill;
+    if (index < FILLED) {
+      const ratio = index / FILLED;
+      return at(LIGHTEST + (l - LIGHTEST) * ratio, c * (0.2 + 0.8 * ratio));
+    }
+    return at(l * (1 - 0.09 * (index - FILLED)), c * (1 - 0.08 * (index - FILLED)));
+  });
+  shades[9] = ensureContrast(shades[9], shades[2], TEXT_CONTRAST);
+  return shades;
+};
+var darkShades = (tokens) => {
+  const { l, c, h } = rgbToOklch(tokens.background);
+  const below = (offset) => clampOklchToGamut({ l: Math.max(0, l - offset), c, h });
+  const text = rgbToOklch(tokens.foreground);
+  return [
+    tokens.foreground,
+    clampOklchToGamut({ ...text, l: text.l - 0.1 }),
+    tokens.mutedForeground,
+    tokens.input,
+    tokens.border,
+    tokens.muted,
+    tokens.card,
+    tokens.background,
+    below(0.03),
+    below(0.06)
+  ];
+};
+var quote = (color) => `'${rgbToHex(color)}'`;
+var tuple = (name, colors) => [
+  `    ${name}: [`,
+  `      ${colors.slice(0, 5).map(quote).join(", ")},`,
+  `      ${colors.slice(5).map(quote).join(", ")},`,
+  "    ],"
+];
+var variables = (tokens) => [
+  ["body", tokens.background],
+  ["text", tokens.foreground],
+  ["dimmed", tokens.mutedForeground],
+  ["placeholder", tokens.mutedForeground],
+  ["anchor", tokens.primary],
+  ["error", tokens.destructive],
+  ["default", tokens.card],
+  ["default-hover", tokens.muted],
+  ["default-color", tokens.foreground],
+  ["default-border", tokens.input]
+].map(([name, color]) => `    '--mantine-color-${name}': ${quote(color)},`);
+var renderMantine = (pair) => {
+  const light = pair.light.tokens;
+  const dark = pair.dark.tokens;
+  const names = ["primary", "secondary", "accent"];
+  return [
+    "'use client';",
+    "",
+    "import { createTheme, type CSSVariablesResolver, virtualColor } from '@mantine/core';",
+    "",
+    "export const theme = createTheme({",
+    "  primaryColor: 'primary',",
+    `  primaryShade: ${FILLED},`,
+    "  colors: {",
+    ...names.flatMap((name) => [
+      `    ${name}: virtualColor({ name: '${name}', light: '${name}Light', dark: '${name}Dark' }),`,
+      ...tuple(`${name}Light`, mantineShades(mantineFill(light[name]))),
+      ...tuple(`${name}Dark`, mantineShades(mantineFill(dark[name])))
+    ]),
+    ...tuple("dark", darkShades(dark)),
+    "  },",
+    "});",
+    "",
+    "export const cssVariablesResolver: CSSVariablesResolver = () => ({",
+    "  variables: {},",
+    "  light: {",
+    ...variables(light),
+    "  },",
+    "  dark: {",
+    ...variables(dark),
+    "  },",
+    "});",
+    ""
+  ].join(`
+`);
+};
+// src/lib/theme/shadcn.ts
+var shadcnColors = (tokens) => [
+  ["background", tokens.background],
+  ["foreground", tokens.foreground],
+  ["card", tokens.card],
+  ["card-foreground", tokens.cardForeground],
+  ["popover", tokens.popover],
+  ["popover-foreground", tokens.popoverForeground],
+  ["primary", tokens.primary],
+  ["primary-foreground", tokens.primaryForeground],
+  ["secondary", tokens.secondarySoft],
+  ["secondary-foreground", tokens.secondarySoftForeground],
+  ["muted", tokens.muted],
+  ["muted-foreground", tokens.mutedForeground],
+  ["accent", tokens.primarySoft],
+  ["accent-foreground", tokens.primarySoftForeground],
+  ["destructive", tokens.destructive],
+  ["border", tokens.border],
+  ["input", tokens.input],
+  ["ring", tokens.ring],
+  ...tokens.charts.map((color, index) => [`chart-${index + 1}`, color]),
+  ["sidebar", tokens.sidebar],
+  ["sidebar-foreground", tokens.foreground],
+  ["sidebar-primary", tokens.primary],
+  ["sidebar-primary-foreground", tokens.primaryForeground],
+  ["sidebar-accent", tokens.primarySoft],
+  ["sidebar-accent-foreground", tokens.primarySoftForeground],
+  ["sidebar-border", tokens.border],
+  ["sidebar-ring", tokens.ring]
+];
+var renderShadcn = (pair, notation) => `${block(":root", declarations(shadcnColors(pair.light.tokens), notation))}
+
+${block(".dark", declarations(shadcnColors(pair.dark.tokens), notation))}
+`;
+// src/lib/theme/data.ts
+var renderScss = (pair) => {
+  const lines = (mode, prefix) => coreColors(pair[mode].tokens).map(([name, color]) => `$${prefix}${name}: ${rgbToHex(color)};`).join(`
+`);
+  return `${lines("light", "")}
+
+${lines("dark", "dark-")}
+`;
+};
+var tokenValue = (color) => ({
+  colorSpace: "srgb",
+  components: color.map((channel) => Math.round(channel / 255 * 1e4) / 1e4),
+  hex: rgbToHex(color)
+});
+var renderJson = (pair, palette) => {
+  const mode = (name) => ({
+    $type: "color",
+    ...Object.fromEntries(coreColors(pair[name].tokens).map(([key, color]) => [key, { $value: tokenValue(color) }]))
+  });
+  const colors = {
+    $type: "color",
+    ...Object.fromEntries(palette.map(({ color, share }, index) => [
+      String(index + 1),
+      { $value: tokenValue(color), $description: `${(share * 100).toFixed(1)}% of the palette` }
+    ]))
+  };
+  return `${JSON.stringify({ palette: colors, light: mode("light"), dark: mode("dark") }, null, 2)}
+`;
+};
+var renderHex = (palette) => palette.map(({ color }) => `${rgbToHex(color)}
+`).join("");
+
+// src/lib/theme/mui.ts
+var SHADE_STEP = 0.08;
+var SELECTORS = {
+  media: "true",
+  class: "{ colorSchemeSelector: 'class' }",
+  data: `{ colorSchemeSelector: '[data-theme="%s"]' }`
+};
+var quote2 = (color) => `'${rgbToHex(color)}'`;
+var paletteColor = (name, main, contrastText) => {
+  const { l, c, h } = rgbToOklch(main);
+  const light = clampOklchToGamut({ l: Math.min(0.97, l + SHADE_STEP), c, h });
+  const dark = ensureContrast(clampOklchToGamut({ l: Math.max(0.1, l - SHADE_STEP), c, h }), contrastText, TEXT_CONTRAST);
+  return [
+    `${name}: {`,
+    `  main: ${quote2(main)},`,
+    `  light: ${quote2(light)},`,
+    `  dark: ${quote2(dark)},`,
+    `  contrastText: ${quote2(contrastText)},`,
+    "},"
+  ];
+};
+var palette = (tokens) => [
+  ...paletteColor("primary", tokens.primary, tokens.primaryForeground),
+  ...paletteColor("secondary", tokens.secondary, tokens.secondaryForeground),
+  ...paletteColor("error", tokens.destructive, tokens.destructiveForeground),
+  `background: { default: ${quote2(tokens.background)}, paper: ${quote2(tokens.card)} },`,
+  `text: { primary: ${quote2(tokens.foreground)}, secondary: ${quote2(tokens.mutedForeground)} },`,
+  `divider: ${quote2(tokens.border)},`
+];
+var renderMui = (pair, dark) => {
+  const scheme = (mode) => [
+    `    ${mode}: {`,
+    "      palette: {",
+    ...palette(pair[mode].tokens).map((line) => `        ${line}`),
+    "      },",
+    "    },"
+  ];
+  return [
+    "'use client';",
+    "",
+    "import { createTheme } from '@mui/material/styles';",
+    "",
+    "export const theme = createTheme({",
+    `  cssVariables: ${SELECTORS[dark]},`,
+    "  colorSchemes: {",
+    ...scheme("light"),
+    ...scheme("dark"),
+    "  },",
+    "});",
+    ""
+  ].join(`
+`);
+};
+
+// src/lib/theme/targets.ts
+var TARGET_IDS = [
+  "css",
+  "shadcn",
+  "tailwind",
+  "mui",
+  "mantine",
+  "scss",
+  "json",
+  "hex"
+];
+var ALL_DARK_MODES = ["media", "class", "data"];
+var ALL_NOTATIONS = ["hex", "oklch"];
+var HEX_ONLY = ["hex"];
+var CSS_MODULE = `.button {
+  border: 1px solid transparent;
+  background: var(--primary);
+  color: var(--primary-foreground);
+}
+
+.button:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+.card {
+  border: 1px solid var(--border);
+  background: var(--card);
+  color: var(--card-foreground);
+}
+`;
+var SHADCN_USAGE = `<Card>
+  <CardContent className="text-muted-foreground">
+    <Button>Save</Button>
+    <Button variant="destructive">Delete</Button>
+  </CardContent>
+</Card>
+`;
+var TAILWIND_USAGE = `<div class="border border-border bg-card text-card-foreground">
+  <p class="text-muted-foreground">Unsaved changes</p>
+  <button class="bg-primary text-primary-foreground focus-visible:outline-ring">Save</button>
+</div>
+`;
+var MUI_SCRIPT = {
+  media: "",
+  class: `
+// Server rendered: put this first inside <body>, and suppressHydrationWarning on <html>.
+import InitColorSchemeScript from '@mui/material/InitColorSchemeScript';
+
+<InitColorSchemeScript attribute="class" />;
+`,
+  data: `
+// Server rendered: put this first inside <body>, and suppressHydrationWarning on <html>.
+import InitColorSchemeScript from '@mui/material/InitColorSchemeScript';
+
+<InitColorSchemeScript attribute="data-theme" />;
+`
+};
+var MUI_USAGE = `import CssBaseline from '@mui/material/CssBaseline';
+import { ThemeProvider } from '@mui/material/styles';
+import { theme } from './theme';
+
+<ThemeProvider theme={theme}>
+  <CssBaseline />
+  <App />
+</ThemeProvider>;
+`;
+var MANTINE_USAGE = `import '@mantine/core/styles.css';
+import { MantineProvider } from '@mantine/core';
+import { cssVariablesResolver, theme } from './theme';
+
+<MantineProvider
+  theme={theme}
+  cssVariablesResolver={cssVariablesResolver}
+  defaultColorScheme="auto"
+>
+  <App />
+</MantineProvider>;
+
+// Server rendered: add <ColorSchemeScript defaultColorScheme="auto" /> to <head>
+// and spread mantineHtmlProps on <html>.
+`;
+var SCSS_USAGE = `@use "theme";
+
+.button {
+  background: theme.$primary;
+  color: theme.$primary-foreground;
+
+  @media (prefers-color-scheme: dark) {
+    background: theme.$dark-primary;
+    color: theme.$dark-primary-foreground;
+  }
+}
+`;
+var TARGETS = {
+  css: {
+    label: "CSS / CSS Modules",
+    fileName: "theme.css",
+    mediaType: "text/css",
+    place: "Save as theme.css and import it once, in your root layout or entry file.",
+    contrast: CONTROL_CONTRAST,
+    darkModes: ALL_DARK_MODES,
+    notations: ALL_NOTATIONS,
+    render: (pair, _palette, options) => renderCss(pair, options),
+    usage: () => ({ title: "button.module.css", text: CSS_MODULE })
+  },
+  shadcn: {
+    label: "shadcn/ui",
+    fileName: "shadcn-theme.css",
+    mediaType: "text/css",
+    place: "Paste at the end of the CSS file named in components.json, often app/globals.css. The later blocks win, and your --radius stays.",
+    note: "shadcn/ui uses secondary and accent for quiet surfaces, so they get soft tints of your colors.",
+    contrast: CONTROL_CONTRAST,
+    darkModes: [],
+    notations: ALL_NOTATIONS,
+    render: (pair, _palette, { notation }) => renderShadcn(pair, notation),
+    usage: () => ({ title: "Any component", text: SHADCN_USAGE })
+  },
+  tailwind: {
+    label: "Tailwind v4",
+    fileName: "tailwind-theme.css",
+    mediaType: "text/css",
+    place: 'Paste below @import "tailwindcss" in your main CSS file.',
+    contrast: CONTROL_CONTRAST,
+    darkModes: ALL_DARK_MODES,
+    notations: ALL_NOTATIONS,
+    render: (pair, _palette, options) => renderTailwind(pair, options),
+    usage: () => ({ title: "Any markup", text: TAILWIND_USAGE })
+  },
+  mui: {
+    label: "MUI",
+    fileName: "theme.ts",
+    mediaType: "text/typescript",
+    place: "Save as src/theme.ts and pass it to ThemeProvider.",
+    contrast: TEXT_CONTRAST,
+    darkModes: ALL_DARK_MODES,
+    notations: HEX_ONLY,
+    render: (pair, _palette, { dark }) => renderMui(pair, dark),
+    usage: ({ dark }) => ({ title: "Root component", text: `${MUI_USAGE}${MUI_SCRIPT[dark]}` })
+  },
+  mantine: {
+    label: "Mantine",
+    fileName: "theme.ts",
+    mediaType: "text/typescript",
+    place: "Save as src/theme.ts and pass both exports to MantineProvider.",
+    note: "Mantine puts white labels on filled components, so fills are darkened until white is readable.",
+    contrast: TEXT_CONTRAST,
+    darkModes: [],
+    notations: HEX_ONLY,
+    render: (pair) => renderMantine(pair),
+    usage: () => ({ title: "Root component", text: MANTINE_USAGE })
+  },
+  scss: {
+    label: "SCSS",
+    fileName: "_theme.scss",
+    mediaType: "text/x-scss",
+    place: "Save as _theme.scss next to your styles and load it with @use.",
+    contrast: CONTROL_CONTRAST,
+    darkModes: [],
+    notations: HEX_ONLY,
+    render: (pair) => renderScss(pair),
+    usage: () => ({ title: "button.scss", text: SCSS_USAGE })
+  },
+  json: {
+    label: "JSON",
+    fileName: "theme.tokens.json",
+    mediaType: "application/json",
+    place: "Design Tokens format, for Style Dictionary and other tools that read it.",
+    contrast: CONTROL_CONTRAST,
+    darkModes: [],
+    notations: HEX_ONLY,
+    render: (pair, palette2) => renderJson(pair, palette2),
+    usage: () => null
+  },
+  hex: {
+    label: "Hex",
+    fileName: "palette.txt",
+    mediaType: "text/plain",
+    place: "The extracted colors, one per line, without a theme.",
+    contrast: CONTROL_CONTRAST,
+    darkModes: [],
+    notations: HEX_ONLY,
+    render: (_pair, palette2) => renderHex(palette2),
+    usage: () => null
+  }
+};
 // src/skill/decode.ts
 var import_jpeg_js = __toESM(require_jpeg_js(), 1);
 var import_pngjs = __toESM(require_png(), 1);
@@ -6031,126 +6649,28 @@ var shrink = (image, maxEdge) => {
   return { data, width, height };
 };
 
-// src/skill/theme-files.ts
-var FORMATS = ["css", "tailwind", "scss", "json"];
-var PAIRS = [
-  ["foreground", "background", 4.5],
-  ["primaryForeground", "primary", 4.5],
-  ["secondaryForeground", "secondary", 4.5],
-  ["accentForeground", "accent", 4.5],
-  ["mutedForeground", "muted", 4.5],
-  ["primary", "background", 3],
-  ["secondary", "background", 3],
-  ["accent", "background", 3]
-];
-var floorRatio = (ratio) => Math.floor(ratio * 100) / 100;
-var buildMode = (palette, mode, primaryContrast) => {
-  const theme2 = suggestTheme(palette, mode);
-  const primary = ensureContrast(theme2.primary, theme2.background, primaryContrast);
-  return {
-    theme: { ...theme2, primary, primaryForeground: onSurface(primary) },
-    originalPrimary: theme2.primary
-  };
-};
-var buildThemes = (palette, primaryContrast) => ({
-  light: buildMode(palette, "light", primaryContrast),
-  dark: buildMode(palette, "dark", primaryContrast)
-});
-var checkContrast = (theme2) => {
-  const names = new Map(SLOTS);
-  return PAIRS.map(([front, back, target]) => {
-    const ratio = contrastRatio(theme2[front], theme2[back]);
-    return {
-      pair: `${names.get(front)} on ${names.get(back)}`,
-      ratio: floorRatio(ratio),
-      target,
-      pass: ratio >= target
-    };
-  });
-};
-var toHexTheme = (theme2) => Object.fromEntries(SLOTS.map(([slot]) => [slot, rgbToHex(theme2[slot])]));
-var renderFile = (format, themes, palette, notation) => {
-  const light = themes.light.theme;
-  const dark = themes.dark.theme;
-  const css = `${toCssVariables(light, { format: notation })}
-
-${toCssVariables(dark, {
-    selector: ".dark",
-    format: notation
-  })}`;
-  switch (format) {
-    case "css":
-      return `${css}
-`;
-    case "tailwind": {
-      const utilities = SLOTS.map(([, name]) => `  --color-${name}: var(--${name});`).join(`
-`);
-      return `${css}
-
-@theme inline {
-${utilities}
-}
-`;
-    }
-    case "scss":
-      return `${toScss(light)}
-
-${toScss(dark).replace(/^\$/gm, "$dark-")}
-`;
-    case "json":
-      return `${JSON.stringify({
-        palette: palette.map(({ color, share }) => ({
-          hex: rgbToHex(color),
-          share: Math.round(share * 1000) / 1000
-        })),
-        light: toHexTheme(light),
-        dark: toHexTheme(dark),
-        contrast: { light: checkContrast(light), dark: checkContrast(dark) }
-      }, null, 2)}
-`;
-  }
-};
-var renderReport = (palette, themes) => {
-  const lines = [
-    `palette: ${palette.map(({ color, share }) => `${rgbToHex(color)} ${(share * 100).toFixed(1)}%`).join(", ")}`
-  ];
-  for (const mode of ["light", "dark"]) {
-    const { theme: theme2, originalPrimary } = themes[mode];
-    lines.push("", mode);
-    for (const { pair, ratio, target, pass } of checkContrast(theme2)) {
-      const verdict = pass ? "ok " : "LOW";
-      lines.push(`  ${verdict} ${ratio.toFixed(2)}:1 (needs ${target}:1)  ${pair}`);
-    }
-    const before = rgbToHex(originalPrimary);
-    const after = rgbToHex(theme2.primary);
-    if (before !== after) {
-      const ratio = floorRatio(contrastRatio(originalPrimary, theme2.background)).toFixed(2);
-      lines.push(`  primary changed from ${before} (${ratio}:1 on background) to ${after}`);
-    }
-    if (contrastRatio(theme2.primary, theme2.background) < 4.5) {
-      lines.push("  primary is under 4.5:1 on background: fine for buttons, not for text or links");
-    }
-  }
-  return `${lines.join(`
-`)}
-`;
-};
-
 // src/skill/cli.ts
 import { readFile, writeFile } from "node:fs/promises";
 import { parseArgs } from "node:util";
-var USAGE = `Usage: node iroiro.mjs <image> [options]
+var USAGE = `Usage: node theme-colors.mjs <image> [options]
+       node theme-colors.mjs --color <hex> [--color <hex> ...] [options]
 
-Reads a PNG, JPEG or WebP and writes a light and dark UI theme.
+Decides the theme colors of a UI from a PNG, JPEG or WebP, or from colors you already have, and
+writes a light and dark theme for the stack in use.
 
-  --colors <2-12>             colors to look for (default 6)
-  --format <name>             css, tailwind, scss or json (default css)
-  --notation <hex|oklch>      color notation for css and tailwind (default hex)
-  --primary-contrast <1-7>    lowest primary to background ratio (default 3, 4.5 for links)
-  --out <file>                write to a file instead of stdout; replaces an existing file
+  --color <hex>               a color to build from; repeat it, the first one is the primary
+  --colors <2-12>             colors to look for in an image (default 6)
+  --target <name>             ${TARGET_IDS.join(", ")} (default css)
+  --dark <media|class|data>   what switches to dark: the system setting, .dark or
+                              [data-theme="dark"] (css, tailwind and mui, default media)
+  --notation <hex|oklch>      color notation (css, tailwind and shadcn, default hex)
+  --contrast <1-7>            lowest ratio of primary, secondary and accent to the page
+                              (default 3; 4.5 for mui and mantine, which use them as text)
+  --out <file>                write to a new file instead of stdout
+  --force                     let --out replace a file that exists
   --help                      show this text
 
-The palette and the contrast report go to stderr.
+The palette, where to put the file, a usage sample and the contrast report go to stderr.
 `;
 
 class UsageError extends Error {
@@ -6162,18 +6682,22 @@ var readNumber = (name, value, low, high) => {
   }
   return number;
 };
-var isFormat = (value) => FORMATS.includes(value);
+var isTarget = (value) => TARGET_IDS.includes(value);
+var isDark = (value) => ["media", "class", "data"].includes(value);
 var isNotation = (value) => value === "hex" || value === "oklch";
 var readArgs = () => {
   try {
     return parseArgs({
       allowPositionals: true,
       options: {
+        color: { type: "string", multiple: true, default: [] },
         colors: { type: "string", default: "6" },
-        format: { type: "string", default: "css" },
-        notation: { type: "string", default: "hex" },
-        "primary-contrast": { type: "string", default: "3" },
+        target: { type: "string", default: "css" },
+        dark: { type: "string" },
+        notation: { type: "string" },
+        contrast: { type: "string" },
         out: { type: "string" },
+        force: { type: "boolean", default: false },
         help: { type: "boolean", default: false }
       }
     });
@@ -6181,38 +6705,96 @@ var readArgs = () => {
     throw new UsageError(error instanceof Error ? error.message : String(error));
   }
 };
+var paletteFromColors = (values) => {
+  const hexes = values.map((value) => {
+    const color = hexToRgb(value);
+    if (!color)
+      throw new UsageError(`--color must be a hex color such as #dd623e, got "${value}".`);
+    return rgbToHex(color);
+  });
+  const unique = [...new Set(hexes)];
+  return unique.map((hex) => ({ color: hexToRgb(hex) ?? [0, 0, 0], share: 1 / unique.length }));
+};
+var paletteFromImage = async (path, count) => {
+  const image = await decodeImage(await readFile(path), () => readFile(new URL("./webp_dec.wasm", import.meta.url)));
+  const palette2 = extractPalette(samplePixels(shrink(image, MAX_EDGE)), { k: count });
+  if (palette2.length === 0)
+    throw new Error("That image has no opaque pixels to read.");
+  return palette2;
+};
+var renderReport = (palette2, pair, contrast2) => {
+  const lines = [
+    `palette: ${palette2.map(({ color, share }) => `${rgbToHex(color)} ${(share * 100).toFixed(1)}%`).join(", ")}`
+  ];
+  for (const mode of ["light", "dark"]) {
+    const { tokens: tokens2 } = pair[mode];
+    const rows = checkTokens(tokens2, contrast2);
+    const low = rows.filter(({ pass }) => !pass);
+    lines.push(`${mode}: primary ${rgbToHex(tokens2.primary)}, secondary ${rgbToHex(tokens2.secondary)}, accent ${rgbToHex(tokens2.accent)}, ${rows.length - low.length} of ${rows.length} contrast pairs pass`);
+    for (const { front, back, ratio, target } of low) {
+      lines.push(`${mode}: LOW ${front} on ${back} is ${ratio.toFixed(2)}:1, needs ${target}:1`);
+    }
+  }
+  return [...lines, ...describePair(pair)].join(`
+`);
+};
 var main = async () => {
   const { values, positionals } = readArgs();
   if (values.help) {
     process.stdout.write(USAGE);
     return;
   }
-  const { format, notation, out } = values;
-  if (positionals.length !== 1)
-    throw new UsageError("Pass exactly one image file.");
-  const colors = readNumber("colors", values.colors, 2, 12);
-  if (!Number.isInteger(colors))
+  if (positionals.length + (values.color.length > 0 ? 1 : 0) !== 1) {
+    throw new UsageError("Pass one image file, or colors with --color.");
+  }
+  if (!isTarget(values.target)) {
+    throw new UsageError(`--target must be one of ${TARGET_IDS.join(", ")}.`);
+  }
+  const target = TARGETS[values.target];
+  const count = readNumber("colors", values.colors, 2, 12);
+  if (!Number.isInteger(count))
     throw new UsageError("--colors must be a whole number.");
-  const primaryContrast = readNumber("primary-contrast", values["primary-contrast"], 1, 7);
-  if (!isFormat(format))
-    throw new UsageError(`--format must be one of ${FORMATS.join(", ")}.`);
+  const contrast2 = values.contrast === undefined ? target.contrast : readNumber("contrast", values.contrast, 1, 7);
+  const dark = values.dark ?? "media";
+  if (!isDark(dark))
+    throw new UsageError("--dark must be media, class or data.");
+  if (values.dark !== undefined && !target.darkModes.includes(dark)) {
+    throw new UsageError(`--dark does not apply to ${values.target}.`);
+  }
+  const notation = values.notation ?? "hex";
   if (!isNotation(notation))
     throw new UsageError("--notation must be hex or oklch.");
-  const image = await decodeImage(await readFile(positionals[0]), () => readFile(new URL("./webp_dec.wasm", import.meta.url)));
-  const palette = extractPalette(samplePixels(shrink(image, MAX_EDGE)), { k: colors });
-  if (palette.length === 0)
-    throw new Error("That image has no opaque pixels to read.");
-  const themes = buildThemes(palette, primaryContrast);
-  const text = renderFile(format, themes, palette, notation);
-  if (out)
-    await writeFile(out, text);
-  else
+  if (!target.notations.includes(notation)) {
+    throw new UsageError(`--notation ${notation} does not apply to ${values.target}.`);
+  }
+  const fromColors = values.color.length > 0;
+  const palette2 = fromColors ? paletteFromColors(values.color) : await paletteFromImage(positionals[0], count);
+  const pair = buildThemePair(palette2, { contrast: contrast2, primaryIndex: fromColors ? 0 : undefined });
+  const options = { dark, notation };
+  const text = target.render(pair, palette2, options);
+  if (values.out) {
+    try {
+      await writeFile(values.out, text, { flag: values.force ? "w" : "wx" });
+    } catch (error) {
+      if (error instanceof Error && "code" in error && error.code === "EEXIST") {
+        throw new Error(`${values.out} exists. Merge by hand, or pass --force to replace it.`, {
+          cause: error
+        });
+      }
+      throw error;
+    }
+  } else {
     process.stdout.write(text);
-  process.stderr.write(renderReport(palette, themes));
-  if (out)
-    process.stderr.write(`
-wrote ${out}
-`);
+  }
+  const usage = target.usage(options);
+  process.stderr.write([
+    ...values.out ? [`wrote ${values.out}`] : [],
+    `place: ${target.place}`,
+    ...target.note ? [`note: ${target.note}`] : [],
+    renderReport(palette2, pair, contrast2),
+    ...usage ? ["", `${usage.title}:`, "", usage.text] : [""]
+  ].join(`
+`));
 };
 main().catch((error) => {
   const message = error instanceof Error ? error.message : String(error);

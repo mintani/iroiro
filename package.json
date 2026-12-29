@@ -6,7 +6,7 @@
   "type": "module",
   "scripts": {
     "build": "next build",
-    "build:skill": "bun build src/skill/cli.ts --target=node --outfile=skills/iroiro/scripts/iroiro.mjs && cp node_modules/@jsquash/webp/codec/dec/webp_dec.wasm skills/iroiro/scripts/webp_dec.wasm",
+    "build:skill": "bun build src/skill/cli.ts --target=node --outfile=skills/theme-colors/scripts/theme-colors.mjs && cp node_modules/@jsquash/webp/codec/dec/webp_dec.wasm skills/theme-colors/scripts/webp_dec.wasm",
     "check": "oxlint src && oxfmt --check src",
     "check:fix": "oxlint --fix src && oxfmt --write src",
     "deploy": "alchemy deploy --stage prod",

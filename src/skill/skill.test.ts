@@ -1,7 +1,7 @@
 // @vitest-environment node
-import { contrastRatio, hexToRgb, type PaletteEntry } from "@/lib/color";
+import { hexToRgb } from "@/lib/color";
+import { TARGET_IDS, TARGETS } from "@/lib/theme";
 import { shrink } from "@/skill/decode";
-import { buildThemes, checkContrast, renderFile } from "@/skill/theme-files";
 import { execFileSync, spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -10,14 +10,11 @@ import { encode as encodeJpeg } from "jpeg-js";
 import { PNG } from "pngjs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-const BUNDLE = "skills/iroiro/scripts/iroiro.mjs";
-const WASM = "skills/iroiro/scripts/webp_dec.wasm";
+const BUNDLE = "skills/theme-colors/scripts/theme-colors.mjs";
+const WASM = "skills/theme-colors/scripts/webp_dec.wasm";
 
 /** An 8 by 8 lossless WebP filled with #dd623e. */
 const WEBP = "UklGRh4AAABXRUJQVlA4TBEAAAAvB8ABAAdQsXbXp/+BiOh/AAA=";
-
-const palette = (...hexes: string[]): PaletteEntry[] =>
-  hexes.map((hex) => ({ color: hexToRgb(hex) ?? [0, 0, 0], share: 1 / hexes.length }));
 
 /** A flat RGBA image. */
 const flat = (rgba: number[], size = 32) => ({
@@ -63,27 +60,53 @@ describe("skill bundle", () => {
     ["jpeg", () => file("flat.jpg", encodeJpeg(flat([221, 98, 62, 255]), 95).data)],
     ["webp", () => file("flat.webp", Buffer.from(WEBP, "base64"))],
   ])("reads %s", (_name, create) => {
-    const result = run(create(), "--format", "json");
+    const result = run(create(), "--target", "json");
     expect(result.status).toBe(0);
-    const color = hexToRgb(JSON.parse(result.stdout).palette[0].hex) ?? [0, 0, 0];
+    const color = hexToRgb(JSON.parse(result.stdout).palette["1"].$value.hex) ?? [0, 0, 0];
     for (const [index, channel] of [221, 98, 62].entries()) {
       expect(Math.abs(color[index] - channel)).toBeLessThanOrEqual(3);
     }
   });
 
-  it("writes to a file and keeps stdout empty", () => {
-    const out = join(dir, "theme.css");
-    const result = run(png("out.png", [35, 66, 103, 255]), "--out", out);
+  it.each(TARGET_IDS)("writes %s for both modes from colors alone", (target) => {
+    const result = run("--color", "#dd623e", "--color", "234267", "--target", target);
     expect(result.status).toBe(0);
-    expect(result.stdout).toBe("");
+    expect(result.stdout).toMatch(target === "hex" ? /^#dd623e\n#234267\n$/ : /dark/i);
+    expect(result.stderr).toContain(TARGETS[target].place);
+    expect(result.stderr).not.toContain("LOW");
+  });
+
+  it("uses the first color as the primary", () => {
+    const result = run("--color", "#234267", "--color", "#dd623e");
+    expect(result.stdout).toContain("--primary: #234267;");
+  });
+
+  it("writes a new file but does not replace one without --force", () => {
+    const out = join(dir, "theme.css");
+    const image = png("out.png", [35, 66, 103, 255]);
+    const first = run(image, "--dark", "class", "--out", out);
+    expect(first.status).toBe(0);
+    expect(first.stdout).toBe("");
     expect(readFileSync(out, "utf8")).toContain(".dark {");
+
+    writeFileSync(out, "mine");
+    expect(run(image, "--out", out).status).toBe(1);
+    expect(readFileSync(out, "utf8")).toBe("mine");
+    expect(run(image, "--out", out, "--force").status).toBe(0);
   });
 
   it("exits with 2 for bad arguments and 1 for an unreadable image", () => {
     const image = png("args.png", [35, 66, 103, 255]);
-    expect(run().status).toBe(2);
-    expect(run(image, "--colors", "99").status).toBe(2);
-    expect(run(image, "--format", "less").status).toBe(2);
+    const mistakes = [
+      [],
+      [image, "--color", "#dd623e"],
+      ["--color", "tomato"],
+      [image, "--colors", "99"],
+      [image, "--target", "bootstrap"],
+      [image, "--target", "mantine", "--dark", "class"],
+      [image, "--target", "mui", "--notation", "oklch"],
+    ];
+    expect(mistakes.map((args) => run(...args).status)).toEqual(mistakes.map(() => 2));
     expect(run(file("note.txt", Buffer.from("not an image"))).status).toBe(1);
     expect(run(png("clear.png", [0, 0, 0, 0])).status).toBe(1);
   });
@@ -95,48 +118,5 @@ describe("shrink", () => {
     const result = shrink({ data, width: 2, height: 1 }, 1);
     expect([result.width, result.height]).toEqual([1, 1]);
     expect([...result.data.slice(0, 3)]).toEqual([200, 100, 50]);
-  });
-});
-
-describe("theme files", () => {
-  const cases = [
-    palette("#f7e27c", "#fdfdfd"),
-    palette("#1d2b5c", "#0b0b10"),
-    palette("#dd623e", "#234267", "#8dcdbb"),
-    palette("#808080"),
-  ];
-
-  it.each([3, 4.5, 7])("brings the primary to %s:1 and keeps its label readable", (target) => {
-    for (const entry of cases) {
-      const themes = buildThemes(entry, target);
-      for (const { theme } of [themes.light, themes.dark]) {
-        expect(contrastRatio(theme.primary, theme.background)).toBeGreaterThanOrEqual(target);
-        expect(contrastRatio(theme.primaryForeground, theme.primary)).toBeGreaterThanOrEqual(4.5);
-      }
-    }
-  });
-
-  it("leaves a primary that already passes alone", () => {
-    const { theme, originalPrimary } = buildThemes(palette("#234267"), 3).light;
-    expect(theme.primary).toEqual(originalPrimary);
-  });
-
-  it("flags a filled color that is too close to the background", () => {
-    const { theme } = buildThemes(cases[2], 3).dark;
-    const row = checkContrast(theme).find(({ pair }) => pair === "secondary on background");
-    expect(row?.pass).toBe(false);
-  });
-
-  it("puts both modes in every format", () => {
-    const themes = buildThemes(cases[2], 3);
-    const render = (format: Parameters<typeof renderFile>[0]) =>
-      renderFile(format, themes, cases[2], "hex");
-    expect(render("css")).toMatch(/^:root \{[^}]+\}\n\n\.dark \{[^}]+\}\n$/);
-    expect(render("tailwind")).toContain("--color-primary: var(--primary);");
-    expect(render("scss")).toMatch(/^\$primary: #/m);
-    expect(render("scss")).toMatch(/^\$dark-primary: #/m);
-    const json = JSON.parse(render("json"));
-    expect(Object.keys(json.light)).toEqual(Object.keys(json.dark));
-    expect(renderFile("css", themes, cases[2], "oklch")).toContain("--primary: oklch(");
   });
 });
