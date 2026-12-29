@@ -13,6 +13,18 @@ Drop an image, take its colors. Get a palette, a UI theme with readable text, an
 
 Everything happens in the browser. The image is never uploaded, and there is no account, database or API.
 
+## Use it from your agent
+
+```bash
+npx skills add mintani/iroiro
+```
+
+This installs the [`iroiro` skill](skills/iroiro/SKILL.md) for Claude Code, Codex, Cursor and [other agents that support skills](https://agentskills.io). Then ask for a theme:
+
+> Make a light and dark theme from `hero.jpg` for this site.
+
+The skill is one command that needs only Node.js 20 or later. It reads PNG, JPEG and WebP, and writes both modes into one CSS, Tailwind v4, SCSS or JSON file. It also raises `primary` to at least 3:1 against `background`, and reports every pair that stays low.
+
 ## Run it
 
 You need [Bun](https://bun.sh) 1.3 or later.
@@ -53,7 +65,7 @@ Open http://localhost:3000 and drop an image, paste one, or press **Try a sample
 - **Harmonies and a 50 to 950 scale**, built from the base color. Click a swatch in the palette to copy its hex and make it the base.
 - **Text on color.** Black or white for every palette color, with the ratio it reaches.
 
-Two things to know before you paste an export:
+Two things to know before you paste an export from the app:
 
 - It holds one mode, the one on screen. Switch between **Light** and **Dark** to get the other; both are written to `:root`.
 - Only text on its own surface is checked. `primary` or `border` against `background` can be low contrast, so check those yourself if you use them for text or thin lines.
@@ -80,15 +92,18 @@ const css = toCssVariables(suggestTheme(palette, "dark"), { selector: ".dark" })
 
 ## Development
 
-| Script              | Description                     |
-| ------------------- | ------------------------------- |
-| `bun dev`           | Start the development server    |
-| `bun run build`     | Build for production            |
-| `bun run start`     | Serve the production build      |
-| `bun run check`     | Lint with oxlint, check oxfmt   |
-| `bun run check:fix` | Fix lint and formatting         |
-| `bun run typecheck` | Type check with tsgo            |
-| `bun run test`      | Run the tests with vitest       |
+| Script                | Description                   |
+| --------------------- | ----------------------------- |
+| `bun dev`             | Start the development server  |
+| `bun run build`       | Build for production          |
+| `bun run start`       | Serve the production build    |
+| `bun run check`       | Lint with oxlint, check oxfmt |
+| `bun run check:fix`   | Fix lint and formatting       |
+| `bun run typecheck`   | Type check with tsgo          |
+| `bun run test`        | Run the tests with vitest     |
+| `bun run build:skill` | Rebuild the skill's command   |
+
+The skill's command in `skills/iroiro/scripts` is bundled from `src/skill` and `src/lib/color`. Run `bun run build:skill` after changing either; a test fails when the bundle is out of date.
 
 lefthook lints and formats staged files on commit, and runs `check` and `typecheck` on push.
 
